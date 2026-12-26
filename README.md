@@ -2,7 +2,9 @@
 
 An iLogic rule that places a balloon next to each part in an Inventor drawing.
 
-![Machine base with 50 balloons](img/after.png)
+![Machine base with 50 parts. Left: a simple rule, 26 of 50 balloons overlap. Right: this rule, no overlaps](img/after.png)
+
+The same rule on a bolted platform, 20 items and 20 balloons:
 
 ![Bolted platform with 20 balloons on three flat views and one isometric](img/platform.png)
 
@@ -43,7 +45,7 @@ Inventor 2024, December 2026:
 
 | Test | Balloons | Leaders crossing | Balloons touching | Typical leader |
 |---|---|---|---|---|
-| Machine base, 50 part files | 50 of 50 | 0 | 0 | 10 mm |
+| Machine base, 50 part files | 50 of 50 | 0 | 0 | 11 mm |
 | The same base as one solid with 50 bodies | 50 of 50 | 0 | 0 | 10 mm |
 | Bolted platform with a Frame Generator frame, 20 items | 20 of 20 | 0 | 0 | 10 mm |
 | Rule run again on the same sheet | 0 new | | | |
@@ -63,6 +65,8 @@ Full output: `test_results.txt`.
 ## Changes are welcome
 
 The file is public so you can use it and change it. Open an issue with an example, or send a pull request.
+
+Does your shop place balloons differently? [We write the rule for you](https://steptocut.com/services/).
 
 Guide with pictures: [Inventor auto balloon: by rule or by hand](https://steptocut.com/blog/inventor-balloons-assembly-drawing-api/).
 
