@@ -1,0 +1,21 @@
+PlaceBalloons.iLogicVb, Inventor 2024, 26 December 2026
+Machine base, 50 parts, A0 sheet: top view, two sections, one isometric unless noted.
+Crossings, overlaps and leader lengths measured on the DXF exported from the drawing.
+
+Assembly, 50 part files            : 50 balloons placed, second isometric added
+  leaders crossing 0, balloons touching 0, leaders over a balloon 0, typical leader 10 mm, longest 30 mm
+Same base as one solid, 50 bodies  : 50 balloons placed, second isometric added
+  leaders crossing 0, balloons touching 0, leaders over a balloon 0, typical leader 10 mm, longest 35 mm
+Assembly, isometric view deleted   : 50 balloons placed, two isometrics added (machine lies on its side)
+Run again on the same sheet        : 0 balloons placed, no view added
+
+Bolted platform with a Frame Generator frame, 20 items in the parts list, one isometric:
+  20 balloons placed, items 1 to 20 once each, second isometric added
+  leaders crossing 0, balloons touching 0, leaders over a balloon 0, typical leader 11 mm, longest 18 mm
+
+17 of 50 balloons deleted, rule run again: the same 17 parts get a balloon, the other 33 stay
+Sheet with no view of a model              : message in the log, nothing placed
+Dimension text and notes put where 5 balloons were : those 5 balloons move, 50 of 50 placed, none touches the text
+A view of a single part on the same sheet          : ignored, 20 of 20 on the platform
+Two assemblies in one drawing, each with its list  : the second sheet uses its own list (one isometric only:
+                                                     41 of 50 placed, the 9 hidden parts are named in the log)
