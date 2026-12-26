@@ -1,5 +1,5 @@
 ' Gives a balloon to every part that has none, on an assembly or on one solid with many bodies.
-' Put the views and the sections on the sheet first. The rule adds the isometric views until there are two.
+' Put the views and the sections on the sheet first. It never adds or moves a view.
 ' Balloons already there stay where they are. By StepToCut, MIT license. Idea: Jelte de Jong's auto balloon rule, hjalte.nl
 Sub Main()
     Dim doc As DrawingDocument = ThisDoc.Document
@@ -15,19 +15,15 @@ Sub Main()
     Dim model As Document = ModelOf(main)
     Dim parts As PartsList = ReadPartsList(doc, sheet, model)
 
-    ' 1. Two isometric views from opposite sides, if there is room for them
+    ' 1. Every visible line of the parts that have no balloon
     LoadMap(sheet, size)
-    AddIsometrics(sheet, size, main)
-    LoadMap(sheet, size)
-
-    ' 2. Every visible line of the parts that have no balloon
     Dim ready As New List(Of String), lines As New List(Of Tip), old As New List(Of Tip)
     For Each bal As Balloon In sheet.Balloons
         If Not bal.Leader.HasRootNode Then Continue For
         Dim last As LeaderNode = bal.Leader.AllNodes.Item(bal.Leader.AllNodes.Count)
         old.Add(New Tip With {.X = last.Position.X, .Y = last.Position.Y, .BX = bal.Position.X, .BY = bal.Position.Y})
         Try
-            ready.Add(PartOf(last.AttachedEntity.Geometry))
+            ready.Add(PartOf(last.AttachedEntity.Geometry, ""))
         Catch                     ' this arrow touches nothing
         End Try
     Next
@@ -39,7 +35,8 @@ Sub Main()
     For Each view As DrawingView In sheet.DrawingViews
         Dim same As Boolean = ModelOf(view) Is model            ' a view of something else only takes up space
         For Each curve As DrawingCurve In view.DrawingCurves
-            Dim name As String = If(same, PartOf(curve), "")
+            Dim piece As String = ""
+            Dim name As String = If(same, PartOf(curve, piece), "")
             For Each seg As DrawingCurveSegment In curve.Segments
                 If seg.HiddenLine OrElse Not seg.Visible Then Continue For
                 Dim p As Double() = Points(seg)
@@ -49,21 +46,21 @@ Sub Main()
                 Next
                 If name = "" OrElse ready.Contains(name) Then Continue For
                 Dim m As Integer = (p.Length \ 4) * 2                       ' the point in the middle
-                lines.Add(New Tip With {.Name = name, .Curve = curve, .View = view, .X = p(m), .Y = p(m + 1), .Length = LengthOf(p), .Path = p})
+                lines.Add(New Tip With {.Name = name, .Piece = piece, .Curve = curve, .View = view, .X = p(m), .Y = p(m + 1), .Length = LengthOf(p), .Path = p})
             Next
         Next
     Next
     For Each t As Tip In lines : t.Alone = IsAlone(t) : Next
 
-    ' 3. The view of each part: a flat view or a section where you recognise it, then an isometric, then the rest
+    ' 2. The view of each part: a flat view or a section where you recognise it, then an isometric, then the rest
     Dim options As New Dictionary(Of String, List(Of DrawingView))
     For Each group In lines.GroupBy(Function(q) q.Name)
-        Dim shown = group.GroupBy(Function(q) q.View).ToDictionary(Function(g) g.Key, Function(g) Recognise(g.ToList()))
+        Dim shown = group.GroupBy(Function(q) q.View).ToDictionary(Function(g) g.Key, Function(g) g.GroupBy(Function(q) q.Piece).Max(Function(k) Recognise(k.ToList())))
         Dim full As Double = shown.Values.Max()
         options(group.Key) = shown.Keys.OrderBy(Function(v) If(shown(v) < CLEARLY * full, 2, If(IsIsometric(v), 1, 0))).ThenByDescending(Function(v) shown(v)).ToList()
     Next
 
-    ' 4. Next to the part, on white paper, with a short arrow. Same order of directions for all, so they line up.
+    ' 3. Next to the part, on white paper, with a short arrow. Same order of directions for all, so they line up.
     Dim done As New List(Of Tip)(old), outside As New List(Of String)
     Dim most As Integer = Math.Ceiling(BALANCE * options.Count / sheet.DrawingViews.Count)
     For Each row As String In options.Keys.OrderBy(Function(r) lines.LongCount(Function(q) q.Name = r)).ToList()   ' the fewest lines first
@@ -76,7 +73,7 @@ Sub Main()
         If best Is Nothing Then outside.Add(row) Else done.Add(best)
     Next
 
-    ' 5. No room there? In a row just outside the view: the shortest arrow that crosses nothing
+    ' 4. No room there? In a row just outside the view: the shortest arrow that crosses nothing
     For Each row As String In outside
         Dim best As Tip = Nothing
         For Each view As DrawingView In options(row)
@@ -91,7 +88,7 @@ Sub Main()
         If best IsNot Nothing Then done.Add(best)
     Next
 
-    ' 6. Create them. On one solid every balloon says 1, so write the name of the body.
+    ' 5. Create them. On one solid every balloon says 1, so write the name of the body.
     For Each t As Tip In done.Skip(old.Count)
         Dim pts As ObjectCollection = ThisApplication.TransientObjects.CreateObjectCollection()
         pts.Add(ThisApplication.TransientGeometry.CreatePoint2d(t.BX, t.BY))
@@ -102,7 +99,7 @@ Sub Main()
     Next
     Logger.Info(done.Count - old.Count & " balloons placed")
 
-    ' 7. What is still missing: too hidden, or no room for it
+    ' 6. What is still missing: too hidden, or no room for it
     Dim missing As New List(Of String)
     If TypeOf model Is PartDocument Then
         For Each body As SurfaceBody In CType(model, PartDocument).ComponentDefinition.SurfaceBodies
@@ -115,7 +112,9 @@ Sub Main()
             If Not row.Ballooned Then missing.Add(row.Item(1).Value)
         Next
     End If
-    If missing.Count > 0 Then Logger.Info("Still without a balloon: " & String.Join(", ", missing))
+    If missing.Count = 0 Then Return
+    Logger.Info("Still without a balloon: " & String.Join(", ", missing))
+    If sheet.DrawingViews.Cast(Of DrawingView)().Count(Function(v) IsIsometric(v)) < 2 Then Logger.Info("Tip: a section, or a second isometric view from the opposite side, may show them")
 End Sub
 
 Const CLEARLY As Double = 0.3     ' you recognise a part where you see at least 30% of what its best view shows
@@ -126,7 +125,7 @@ Const GAP As Double = 0.4         ' cm between the view and the balloons outside
 Const CELL As Double = 0.2        ' cm: the grid of the free space map
 
 Class Tip                         ' where the arrow lands, and where its balloon goes
-    Public Name As String, Curve As DrawingCurve, View As DrawingView
+    Public Name, Piece As String, Curve As DrawingCurve, View As DrawingView
     Public X, Y, Length, BX, BY, Arrow As Double, Path As Double(), Alone As Boolean
 End Class
 
@@ -161,72 +160,6 @@ Function IsIsometric(view As DrawingView) As Boolean
     If ModelOf(view) Is Nothing Then Return False
     Dim eye As Point = view.Camera.Eye, target As Point = view.Camera.Target, d As Double = eye.DistanceTo(target) * 0.05
     Return Math.Abs(eye.X - target.X) > d AndAlso Math.Abs(eye.Y - target.Y) > d AndAlso Math.Abs(eye.Z - target.Z) > d
-End Function
-
-Sub AddIsometrics(sheet As Sheet, size As Double, first As DrawingView)
-    Dim model As Document = ModelOf(first)
-    Dim middle As Point2d = ThisApplication.TransientGeometry.CreatePoint2d(sheet.Width / 2, sheet.Height / 2)
-    Do
-        Dim isos = sheet.DrawingViews.Cast(Of DrawingView)().Where(Function(v) ModelOf(v) Is model AndAlso IsIsometric(v)).ToList()
-        If isos.Count >= 2 Then Return
-        Dim view As DrawingView
-        If isos.Count = 0 Then
-            view = sheet.DrawingViews.AddBaseView(model, middle, first.Scale, ViewOrientationTypeEnum.kIsoTopRightViewOrientation, DrawingViewStyleEnum.kHiddenLineRemovedDrawingViewStyle)
-        Else                      ' the one that is there, seen from the opposite side
-            Dim old As Camera = isos(0).Camera, cam As Camera = ThisApplication.TransientObjects.CreateCamera()
-            cam.SceneObject = CType(model, Object).ComponentDefinition
-            cam.Target = old.Target
-            cam.Eye = ThisApplication.TransientGeometry.CreatePoint(2 * old.Target.X - old.Eye.X, 2 * old.Target.Y - old.Eye.Y, 2 * old.Target.Z - old.Eye.Z)
-            cam.UpVector = old.UpVector
-            cam.Perspective = False
-            cam.Fit()
-            cam.ApplyWithoutTransition()
-            view = sheet.DrawingViews.AddBaseView(model, middle, isos(0).Scale, ViewOrientationTypeEnum.kArbitraryViewOrientation, DrawingViewStyleEnum.kHiddenLineRemovedDrawingViewStyle, "", cam)
-        End If
-        Try                       ' hide the same parts as in the first view
-            view.SetDesignViewRepresentation(first.ActiveDesignViewRepresentation, first.DesignViewAssociative)
-        Catch
-        End Try
-        Dim scale As Double = view.Scale, place As Point2d = Nothing
-        For Each k As Double In {1, 0.75, 0.5}                    ' no room? Try it smaller
-            view.Scale = scale * k
-            place = EmptySpace(sheet, view.Width, view.Height, 2 * size, If(isos.Count = 0, first, isos(0)))
-            If place IsNot Nothing Then Exit For
-        Next
-        If place Is Nothing Then
-            view.Delete()
-            Logger.Info("No room for another isometric view: use a bigger sheet")
-            Return
-        End If
-        view.Position = ThisApplication.TransientGeometry.CreatePoint2d(view.Position.X + place.X - view.Left, view.Position.Y + place.Y - view.Top + view.Height)
-        Box(view) = {place.X, place.Y, place.X + view.Width, place.Y + view.Height}
-    Loop
-End Sub
-
-' The bottom left corner of the empty rectangle closest to a view, with a margin for the balloons
-Function EmptySpace(sheet As Sheet, w As Double, h As Double, margin As Double, near As DrawingView) As Point2d
-    Dim best As Double() = Nothing, shortest As Double = Double.MaxValue
-    Dim cx As Double = near.Center.X - w / 2, cy As Double = near.Center.Y - h / 2, right As Double = sheet.Width - 1.5 - margin - w
-    For y As Double = 1.5 + margin To sheet.Height - 1.5 - margin - h Step 0.5
-        For x As Double = 2.5 + margin To right Step 0.5
-            Dim x0 As Double = x, y0 As Double = y, d As Double = Dist(x, y, cx, cy)
-            If d >= shortest OrElse Box.Values.Any(Function(b) x0 - margin < b(2) AndAlso x0 + w + margin > b(0) AndAlso y0 - margin < b(3) AndAlso y0 + h + margin > b(1)) Then Continue For
-            If Drawn(x - margin, y - margin, x + w + margin, y + h + margin) Then Continue For
-            best = {x, y}
-            shortest = d
-        Next
-    Next
-    If best Is Nothing Then Return Nothing
-    Return ThisApplication.TransientGeometry.CreatePoint2d(best(0), best(1))
-End Function
-
-Function Drawn(x0 As Double, y0 As Double, x1 As Double, y1 As Double) As Boolean
-    For i As Integer = Math.Floor(x0 / CELL) To Math.Floor(x1 / CELL)
-        For j As Integer = Math.Floor(y0 / CELL) To Math.Floor(y1 / CELL)
-            If Map(i, j) Then Return True
-        Next
-    Next
-    Return False
 End Function
 
 ' How well you recognise a part in a view: the area it covers there, times the length of its visible lines.
@@ -342,9 +275,13 @@ Function NearPart(view As DrawingView, mine As List(Of Tip), done As List(Of Tip
     Return Nothing
 End Function
 
-' The lines of a part in a view: first the ones with no other part next to them, then the longest
+' The lines of a part in a view, only from the pieces you recognise best there.
+' First the ones with no other part next to them, then the longest.
 Function LinesOf(row As String, view As DrawingView, lines As List(Of Tip)) As List(Of Tip)
-    Return lines.Where(Function(q) q.Name = row AndAlso q.View Is view).OrderByDescending(Function(q) q.Alone).ThenByDescending(Function(q) q.Length).Take(12).ToList()
+    Dim pieces = lines.Where(Function(q) q.Name = row AndAlso q.View Is view).GroupBy(Function(q) q.Piece).ToDictionary(Function(g) g.ToList(), Function(g) Recognise(g.ToList()))
+    If pieces.Count = 0 Then Return New List(Of Tip)
+    Dim full As Double = pieces.Values.Max()
+    Return pieces.Where(Function(k) k.Value >= CLEARLY * full).SelectMany(Function(k) k.Key).OrderByDescending(Function(q) q.Alone).ThenByDescending(Function(q) q.Length).Take(12).ToList()
 End Function
 
 Function At(t As Tip, x As Double, y As Double) As Tip      ' the same arrow with its balloon in x, y
@@ -385,12 +322,13 @@ Function Side(a As Tip, x As Double, y As Double) As Boolean
     Return (a.BX - a.X) * (y - a.Y) - (a.BY - a.Y) * (x - a.X) > 0
 End Function
 
-' The part a line belongs to: its row in the parts list, or its body in one solid
-Function PartOf(curve As DrawingCurve) As String
+' The part a line belongs to: its row in the parts list, or its body in one solid. Piece = which one of them, if there are more.
+Function PartOf(curve As DrawingCurve, ByRef piece As String) As String
     Try
         Dim g As Object = curve.ModelGeometry
         If Not (TypeOf g Is EdgeProxy OrElse TypeOf g Is FaceProxy) Then Return g.Parent.Name
         Dim path As ComponentOccurrencesEnumerator = g.ContainingOccurrence.OccurrencePath
+        For i As Integer = 1 To path.Count : piece &= "/" & path.Item(i).Name : Next
         For i As Integer = 1 To path.Count                      ' from the top down: the first one that is in the list
             Dim file As String = path.Item(i).Definition.Document.FullFileName
             If Rows.ContainsKey(file) Then Return Rows(file)
